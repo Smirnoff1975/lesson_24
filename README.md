@@ -21,61 +21,92 @@ PAM
 
 
 # Протокол выполнения
+Заведем нашу ВМ на основе vagrantfile приложенного к этому уроку - vagrant up.
+Для ограничение доступа проверку условия будем выполнять путем вызова скрипта через модуль PAM - pam_exec.so для файла настройки /etc/pam.d/sshd для типа auth.
+Подключаемся и создаем тестовых пользователей otus и otusadm, устанавливаем пароли. Создаем группу admin (вдруг ее нет) и делаем ее членами otusadm и root, vagrant чтоб не потерять управление. Проверяем.
 ```
-Соберем стенд в виде ВМ Ubuntu 22.04 и четырех контейнеров docker: prometheus, node-exporter, grafana и alertmanager.
-Ubuntu hostname - srv, ip-192.168.0.114, user - vagrant/vagrant.
-Все файлы первичной настройки контейнеров и систем разместим рядом с vargantfile, при запуске машины они будут синхронизированы в /home/vagrant/docker.
-Для взаимодействия с контейнерами организуем проброс следующих портов на localhost ВМ
-prometheus - порт 9090
-node-exporter - порт 9100
-grafana - порт 3000
-alertmanager - порт 9093
-В секции provision включается ssh аутентификация по паролю и происходит установка docker.
-
-За основу настроек контейнеров возьмем пример monitoring.zip приложенный к уроку и слегка доработаем конфигурационные файлы.
-Выделим для контейнеров сеть 172.20.0.0/16, шлюз 172.20.0.1 и распределим адреса
-prometheus - 172.20.0.10
-node-exporter - 172.20.0.11
-grafana - 172.20.0.12
-alertmanager - 172.20.0.13
-
-Итак, запустим ВМ через vagrant up и подключимся к машине по ssh - vagrant ssh. 
-sudo -i
-cd /home/vagrant/docker
-и запустим группу контейнеров
-docker compose up -d
-Системы запущены, запустим браузер и подключимся к grafanf через http://192.168.0.114:3000/
-При первом входе меняем пароль пользователя admin.
-Далее добавляем источник, переходим Connections - Data sources - New - Prometheus (строка подключения http://172.20.0.10:9090)
+vagrant@pam:~$ sudo -i
+root@pam:~# sudo useradd otusadm && sudo useradd otus
+root@pam:~# echo "otus:Otus2022!" | sudo chpasswd && echo "otusadm:Otus2022!" | sudo chpasswd
+root@pam:~# groupadd -f admin
+root@pam:~# usermod otusadm -a -G admin && usermod root -a -G admin && usermod vagrant -a -G admin
+root@pam:~# cat /etc/group|grep admin
+admin:x:118:otusadm,root,vagrant
 ```
-<img width="1393" height="970" alt="image" src="https://github.com/user-attachments/assets/0d1944d8-067d-4188-972d-cebdf7bc578e" />
+Теперь создаем наш скрипт проверки /usr/local/bin/login.sh, даем всем права на исполнение.
+```
+root@pam:~# nano /usr/local/bin/login.sh
+root@pam:~# cat /usr/local/bin/login.sh
+#!/bin/bash
+#Первое условие: если день недели суббота или воскресенье
+if [ $(date +%a) = "Sat" ] || [ $(date +%a) = "Sun" ]; then
+ #Второе условие: входит ли пользователь в группу admin
+ if getent group admin | grep -qw "$PAM_USER"; then
+        #Если пользователь входит в группу admin, то он может подключиться
+        exit 0
+      else
+        #Иначе ошибка (не сможет подключиться)
+        exit 1
+    fi
+  #Если день не выходной, то подключиться может любой пользователь
+  else
+    exit 0
+fi
+root@pam:~#chmod +x /usr/local/bin/login.sh
+```
+Посмотрим /etc/pam.d/sshd, убрав комментарии. Добавляем в самое начало строку auth requisite pam_exec.so debug /usr/local/bin/login.sh
+Модуль pam_exec.so вызывает скрипт /usr/local/bin/login.sh, который проверяет сокращенное название дня недели на выходной и наличие пользователя в группе admin.
+```
+root@pam:~#cat /etc/pam.d/sshd|grep -v \#
+
+@include common-auth
+
+account    required     pam_nologin.so
+
+
+@include common-account
+
+session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_selinux.so close
+
+session    required     pam_loginuid.so
+
+session    optional     pam_keyinit.so force revoke
+
+@include common-session
+
+session    optional     pam_motd.so  motd=/run/motd.dynamic
+session    optional     pam_motd.so noupdate
+
+
+session    required     pam_limits.so
+
+session    required     pam_env.so user_readenv=1 envfile=/etc/default/locale
+
+session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_selinux.so open
+
+@include common-password
+root@pam:~#nano /etc/pam.d/sshd
+```
+Для проверки изменим дату на субботу, но сначала выключим синхронизацию времени по ntp.
+```
+root@pam:~# timedatectl status
+               Local time: Fri 2026-12-03 21:33:49 UTC
+           Universal time: Fri 2026-12-03 21:33:49 UTC
+                 RTC time: Fri 2026-12-03 21:26:32
+                Time zone: Etc/UTC (UTC, +0000)
+System clock synchronized: yes
+              NTP service: active
+          RTC in local TZ: no
+root@pam:~#timedatectl set-ntp false
+root@pam:~#date -s "20261205 21:34:30"
+Sat Dec  5 21:34:30 UTC 2026
+root@pam:~#timedatectl set-ntp yes
+root@pam:~#date
 
 ```
-Теперь добавим дашборд и первый график Dashboards - New - New dashboard - Add visualizations, аналогично добавляются еще три графика (панели), а при сохранении дашборда даем ему имя "Pavel Smirnov" согласно требования ДЗ.
 
-Панель 1: CPU usage (загрузка процессора)
-Тип: график, временной ряд
-Метрика, в %: 100-(avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) )*100
-
-Панель 2: Disk usage (% занятого места на файловых системах)
-Тип: bar диаграмма, для FS за исключением tmpfs и ramfs
-Метрика, в %: (1 - node_filesystem_avail_bytes{fstype!="tmpfs", fstype!="ramfs"} / node_filesystem_size_bytes{fstype!="tmpfs", fstype!="ramfs"}) * 100
-Отсечка критического значения 60% (для примера)
-
-Панель 3: RAM usage (% занятой оперативной памяти)
-Тип: график, временной ряд
-Метрика, в %: (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100)
-
-Панель 4: Network (скорость вх/исх)
-Тип: график, временной ряд
-Метрика 1, в бит/сек: avg by (instance) (rate(node_network_receive_bytes_total{device!="lo"}[5m]))*8
-Метрика 2, в бит/сек: avg by (instance) (rate(node_network_transmit_bytes_total{device!="lo"}[5m]))*8
-```
-<img width="1400" height="1050" alt="image" src="https://github.com/user-attachments/assets/0a6dc23b-aea1-453e-a31f-7b26ec24ce2e" />
-
-```
-Дашборд выгружен в "2Pavel Smirnov-1795979554964.json" и приложен к остальным файлам.
-```
+В субботу член группы admin заходит в систему по ssh, а обычный пользователь получает отказ.
+Возвращаем синхронизацию времени.
 
 
 
