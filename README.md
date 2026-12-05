@@ -21,8 +21,8 @@ PAM
 
 
 # Протокол выполнения
-Заведем нашу ВМ на основе vagrantfile приложенного к этому уроку - vagrant up.
-Для ограничение доступа проверку условия будем выполнять путем вызова скрипта через модуль PAM - pam_exec.so для файла настройки /etc/pam.d/sshd для типа auth.
+Запустим нашу ВМ на основе vagrantfile приложенного к этому уроку - vagrant up.
+Ограничение доступа в праздничные дни обычных пользователей выполним через PAM, а именно будем использовать модуль pam_exec.so для файла настройки /etc/pam.d/sshd, типа auth. Этот модуль будет запускать скрип проверки, который создадим чуть ниже.
 Подключаемся и создаем тестовых пользователей otus и otusadm, устанавливаем пароли. Создаем группу admin (вдруг ее нет) и делаем ее членами otusadm и root, vagrant чтоб не потерять управление. Проверяем.
 ```
 vagrant@pam:~$ sudo -i
@@ -33,7 +33,7 @@ root@pam:~# usermod otusadm -a -G admin && usermod root -a -G admin && usermod v
 root@pam:~# cat /etc/group|grep admin
 admin:x:118:otusadm,root,vagrant
 ```
-Теперь создаем наш скрипт проверки /usr/local/bin/login.sh, даем всем права на исполнение.
+Теперь создаем наш скрипт проверки /usr/local/bin/login.sh, даем ему всем права на исполнение.
 ```
 root@pam:~# nano /usr/local/bin/login.sh
 root@pam:~# cat /usr/local/bin/login.sh
