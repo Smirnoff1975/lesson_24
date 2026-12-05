@@ -23,7 +23,7 @@ PAM
 # Протокол выполнения
 Запустим нашу ВМ на основе vagrantfile приложенного к этому уроку - vagrant up.
 Ограничение доступа в праздничные дни обычных пользователей выполним через PAM, а именно будем использовать модуль pam_exec.so для файла настройки /etc/pam.d/sshd, типа auth. Этот модуль будет запускать скрип проверки, который создадим чуть ниже.
-Подключаемся и создаем тестовых пользователей otus и otusadm, устанавливаем пароли. Создаем группу admin (вдруг ее нет) и делаем ее членами otusadm и root, vagrant чтоб не потерять управление. Проверяем.
+Подключаемся и создаем тестовых пользователей otus и otusadm, устанавливаем пароли. Создаем группу admin (вдруг ее нет) и делаем ее членами otusadm и root, vagrant чтоб не потерять управление. Проверяем, что пользователи успешно заходят по ssh.
 ```
 vagrant@pam:~$ sudo -i
 root@pam:~# sudo useradd otusadm && sudo useradd otus
@@ -33,7 +33,12 @@ root@pam:~# usermod otusadm -a -G admin && usermod root -a -G admin && usermod v
 root@pam:~# cat /etc/group|grep admin
 admin:x:118:otusadm,root,vagrant
 ```
+<img width="660" height="628" alt="image" src="https://github.com/user-attachments/assets/c9b38269-69fb-497d-b5f1-9899b2393aab" />
+
 Теперь создаем наш скрипт проверки /usr/local/bin/login.sh, даем ему всем права на исполнение.
+
+<img width="663" height="624" alt="image" src="https://github.com/user-attachments/assets/de1a6649-c286-4898-a5be-ce30c9cb1f53" />
+
 ```
 root@pam:~# nano /usr/local/bin/login.sh
 root@pam:~# cat /usr/local/bin/login.sh
@@ -54,8 +59,13 @@ if [ $(date +%a) = "Sat" ] || [ $(date +%a) = "Sun" ]; then
 fi
 root@pam:~#chmod +x /usr/local/bin/login.sh
 ```
+
+
 Посмотрим /etc/pam.d/sshd, убрав комментарии. Добавляем в самое начало строку auth requisite pam_exec.so debug /usr/local/bin/login.sh
 Модуль pam_exec.so вызывает скрипт /usr/local/bin/login.sh, который проверяет сокращенное название дня недели на выходной и наличие пользователя в группе admin.
+
+<img width="666" height="630" alt="image" src="https://github.com/user-attachments/assets/c8cd92b0-97f0-4138-8370-89d58a0e6f81" />
+
 ```
 root@pam:~#cat /etc/pam.d/sshd|grep -v \#
 
@@ -87,7 +97,11 @@ session [success=ok ignore=ignore module_unknown=ignore default=bad]        pam_
 @include common-password
 root@pam:~#nano /etc/pam.d/sshd
 ```
+<img width="662" height="627" alt="image" src="https://github.com/user-attachments/assets/c77433a3-886c-401a-b2bd-ae66254f47d2" />
+
+
 Для проверки изменим дату на субботу, но сначала выключим синхронизацию времени по ntp.
+
 ```
 root@pam:~# timedatectl status
                Local time: Fri 2026-12-03 21:33:49 UTC
@@ -104,9 +118,15 @@ root@pam:~#timedatectl set-ntp yes
 root@pam:~#date
 
 ```
+<img width="666" height="490" alt="image" src="https://github.com/user-attachments/assets/e2c76f15-3c19-4dd2-9804-aaf29739463f" />
+
 
 В субботу член группы admin заходит в систему по ssh, а обычный пользователь получает отказ.
-Возвращаем синхронизацию времени.
+Возвращаем актуальное время.
+
+<img width="1144" height="735" alt="image" src="https://github.com/user-attachments/assets/7c19caf3-cf27-47b5-ae1e-d4505c942ed2" />
+
+<img width="995" height="683" alt="image" src="https://github.com/user-attachments/assets/7a819934-915d-4923-a250-9e3343585b05" />
 
 
 
